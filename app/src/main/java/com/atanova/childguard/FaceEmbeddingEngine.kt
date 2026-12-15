@@ -107,76 +107,54 @@ class FaceEmbeddingEngine(context: Context) : Closeable {
 
     private fun alignFivePoints(source: Bitmap, points: FloatArray): Bitmap? {
         if (points.size != 10) return null
-        // Intel Open Model Zoo reference landmarks, scaled to a 128x128 crop.
-        val target = floatArrayOf(
-            40.3928f, 59.0815f,   // left eye
-            87.3757f, 59.0815f,   // right eye
-            64.0336f, 81.9847f,   // nose tip
-            44.7324f, 105.5606f,  // left mouth corner
-            83.6399f, 105.5606f   // right mouth corner
+        // The upstream Intel0095 pipeline fits eyes + nose tip + mouth centre
+        // to the ArcFace 112 template, then maps that template to Intel's 96x112.
+        val src = doubleArrayOf(
+            points[0].toDouble(), points[1].toDouble(),
+            points[2].toDouble(), points[3].toDouble(),
+            points[4].toDouble(), points[5].toDouble(),
+            (points[6] + points[8]) / 2.0, (points[7] + points[9]) / 2.0
         )
-        val affine = solveFivePointAffine(points, target) ?: return null
-        val transform = Matrix().apply {
-            setValues(floatArrayOf(
-                affine[0], affine[1], affine[2],
-                affine[3], affine[4], affine[5],
-                0f, 0f, 1f
-            ))
+        val dst = doubleArrayOf(
+            38.2946, 51.6963,
+            73.5318, 51.5014,
+            56.0252, 71.7366,
+            (41.5493 + 70.7299) / 2.0, (92.3655 + 92.2041) / 2.0
+        )
+        val n = 4
+        var msx = 0.0; var msy = 0.0; var mdx = 0.0; var mdy = 0.0
+        for (i in 0 until n) {
+            msx += src[2*i]; msy += src[2*i+1]
+            mdx += dst[2*i]; mdy += dst[2*i+1]
         }
+        msx /= n; msy /= n; mdx /= n; mdy /= n
+        var denom = 0.0; var numA = 0.0; var numB = 0.0
+        for (i in 0 until n) {
+            val x = src[2*i] - msx
+            val y = src[2*i+1] - msy
+            val u = dst[2*i] - mdx
+            val v = dst[2*i+1] - mdy
+            denom += x*x + y*y
+            numA += x*u + y*v
+            numB += x*v - y*u
+        }
+        if (denom <= 1e-9) return null
+        val a = numA / denom
+        val b = numB / denom
+        val tx = mdx - (a*msx - b*msy)
+        val ty = mdy - (b*msx + a*msy)
+        // K maps the 112x112 ArcFace template to Intel0095's 96x112 input.
+        val sx = 128.0 / 96.0
+        val sy = 128.0 / 112.0
+        val matrixValues = floatArrayOf(
+            (sx*a).toFloat(), (-sx*b).toFloat(), (sx*tx - 8.0*sx).toFloat(),
+            (sy*b).toFloat(), (sy*a).toFloat(), (sy*ty).toFloat(),
+            0f, 0f, 1f
+        )
+        val transform = Matrix().apply { setValues(matrixValues) }
         val result = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
         Canvas(result).drawBitmap(source, transform, Paint(Paint.FILTER_BITMAP_FLAG))
         return result
-    }
-
-    // Android Matrix.setPolyToPoly accepts at most four point pairs. Solve the
-    // least-squares affine transform from all five reference landmarks instead.
-    private fun solveFivePointAffine(src: FloatArray, dst: FloatArray): FloatArray? {
-        if (src.size != 10 || dst.size != 10) return null
-        val normal = Array(3) { DoubleArray(3) }
-        val rhsX = DoubleArray(3)
-        val rhsY = DoubleArray(3)
-        for (i in 0 until 5) {
-            val x = src[i * 2].toDouble()
-            val y = src[i * 2 + 1].toDouble()
-            val row = doubleArrayOf(x, y, 1.0)
-            val tx = dst[i * 2].toDouble()
-            val ty = dst[i * 2 + 1].toDouble()
-            for (r in 0..2) {
-                rhsX[r] += row[r] * tx
-                rhsY[r] += row[r] * ty
-                for (c in 0..2) normal[r][c] += row[r] * row[c]
-            }
-        }
-        val xCoefficients = solve3x3(normal, rhsX) ?: return null
-        val yCoefficients = solve3x3(normal, rhsY) ?: return null
-        return floatArrayOf(
-            xCoefficients[0].toFloat(), xCoefficients[1].toFloat(), xCoefficients[2].toFloat(),
-            yCoefficients[0].toFloat(), yCoefficients[1].toFloat(), yCoefficients[2].toFloat()
-        )
-    }
-
-    private fun solve3x3(matrix: Array<DoubleArray>, rhs: DoubleArray): DoubleArray? {
-        val a = Array(3) { r -> DoubleArray(4) { c ->
-            if (c < 3) matrix[r][c] else rhs[r]
-        } }
-        for (col in 0..2) {
-            var pivot = col
-            for (row in col + 1..2) {
-                if (kotlin.math.abs(a[row][col]) > kotlin.math.abs(a[pivot][col])) pivot = row
-            }
-            if (kotlin.math.abs(a[pivot][col]) < 1e-10) return null
-            val temp = a[col]
-            a[col] = a[pivot]
-            a[pivot] = temp
-            val divisor = a[col][col]
-            for (j in col..3) a[col][j] /= divisor
-            for (row in 0..2) {
-                if (row == col) continue
-                val factor = a[row][col]
-                for (j in col..3) a[row][j] -= factor * a[col][j]
-            }
-        }
-        return DoubleArray(3) { a[it][3] }
     }
 
     fun cosineSimilarity(a: FloatArray, b: FloatArray): Float {
