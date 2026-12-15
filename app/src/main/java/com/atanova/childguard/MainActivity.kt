@@ -295,6 +295,7 @@ class MainActivity : AppCompatActivity() {
         childEmbeddings = try { profileStore.loadAll().map { bytesToFloats(it) } } catch (_: Exception) { emptyList() }
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
+            if (!cameraEnabled || showHelp || isFinishing) return@addListener
             val provider = future.get()
             cameraProvider = provider
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
