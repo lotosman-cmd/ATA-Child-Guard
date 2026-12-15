@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) { if (monitorRequested) startBackgroundMonitor() else startCamera() } else status.text = "برای پایش، مجوز دوربین لازم است."
     }
@@ -86,6 +87,10 @@ class MainActivity : AppCompatActivity() {
         dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         admin = ComponentName(this, ChildAdminReceiver::class.java)
         embeddingEngine = FaceEmbeddingEngine(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         buildUi()
     }
 
