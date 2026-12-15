@@ -15,8 +15,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Stores child reference images encrypted with an Android Keystore AES-GCM key.
- * These are enrollment samples only; this class does not identify faces.
+ * Stores child face-embedding vectors encrypted with an Android Keystore AES-GCM key.
+ * Raw enrollment photos are not stored by this class.
  */
 class ChildProfileStore(context: Context) {
     private val file = File(context.filesDir, "child-reference.enc")
@@ -65,8 +65,11 @@ class ChildProfileStore(context: Context) {
 
     fun hasProfile(): Boolean = file.exists() && file.length() > 20
 
-    fun delete() {
-        if (file.exists()) file.delete()
+    fun delete(): Boolean {
+        val fileDeleted = !file.exists() || file.delete()
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (keyStore.containsAlias(alias)) keyStore.deleteEntry(alias)
+        return fileDeleted
     }
 
     private fun getOrCreateKey(): SecretKey {
