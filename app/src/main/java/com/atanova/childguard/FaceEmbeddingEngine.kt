@@ -16,7 +16,7 @@ import kotlin.math.sqrt
 
 /**
  * Offline face embedding engine using Intel Open Model Zoo face-reidentification-retail-0095.
- * Input: aligned 128x128 RGB, float values in [-1,1]. Output: L2-normalized 256-d vector.
+ * Input: aligned 128x128 BGR image. Output: L2-normalized 256-d vector.
  */
 class FaceEmbeddingEngine(context: Context) : Closeable {
     private val interpreter: Interpreter
@@ -34,15 +34,16 @@ class FaceEmbeddingEngine(context: Context) : Closeable {
     fun embed(bitmap: Bitmap, face: Face): FloatArray? {
         val left = face.getLandmark(FaceLandmark.LEFT_EYE)?.position ?: return null
         val right = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position ?: return null
-        val aligned = alignEyes(bitmap, left.x, left.y, right.x, right.y) ?: return null
+        val nose = face.getLandmark(FaceLandmark.NOSE_BASE)?.position ?: return null
+        val aligned = alignEyes(bitmap, left.x, left.y, right.x, right.y, nose.x, nose.y) ?: return null
         try {
             input.rewind()
             val pixels = IntArray(128 * 128)
             aligned.getPixels(pixels, 0, 128, 0, 0, 128, 128)
             for (pixel in pixels) {
-                input.putFloat((Color.red(pixel) / 127.5f) - 1f)
-                input.putFloat((Color.green(pixel) / 127.5f) - 1f)
-                input.putFloat((Color.blue(pixel) / 127.5f) - 1f)
+                input.putFloat(Color.blue(pixel).toFloat())
+                input.putFloat(Color.green(pixel).toFloat())
+                input.putFloat(Color.red(pixel).toFloat())
             }
             input.rewind()
             interpreter.run(input, output)
@@ -58,31 +59,21 @@ class FaceEmbeddingEngine(context: Context) : Closeable {
         }
     }
 
-    private fun alignEyes(source: Bitmap, lx: Float, ly: Float, rx: Float, ry: Float): Bitmap? {
-        val dx = rx - lx
-        val dy = ry - ly
-        val distance = kotlin.math.sqrt(dx * dx + dy * dy)
-        if (distance < 12f) return null
-        // Intel model's ArcFace-derived 128x128 template.
-        val targetLeftX = 40.3928f
-        val targetLeftY = 59.0815f
-        val targetRightX = 87.3757f
-        val targetRightY = 58.8599f
-        val targetDx = targetRightX - targetLeftX
-        val targetDy = targetRightY - targetLeftY
-        val scale = kotlin.math.sqrt(targetDx * targetDx + targetDy * targetDy) / distance
-        val angle = kotlin.math.atan2(targetDy, targetDx) - kotlin.math.atan2(dy, dx)
-        val cos = kotlin.math.cos(angle) * scale
-        val sin = kotlin.math.sin(angle) * scale
-        val m = Matrix()
-        val tx = targetLeftX - (cos * lx - sin * ly)
-        val ty = targetLeftY - (sin * lx + cos * ly)
-        m.setValues(floatArrayOf(cos, -sin, tx, sin, cos, ty, 0f, 0f, 1f))
+    private fun alignEyes(source: Bitmap, lx: Float, ly: Float, rx: Float, ry: Float, noseX: Float, noseY: Float): Bitmap? {
+        val leftX = 40.3928f
+        val leftY = 59.0815f
+        val rightX = 87.3757f
+        val rightY = 58.8599f
+        val targetNoseX = 64.0336f
+        val targetNoseY = 81.9847f
+        val src = floatArrayOf(lx, ly, rx, ry, noseX, noseY)
+        val dst = floatArrayOf(leftX, leftY, rightX, rightY, targetNoseX, targetNoseY)
+        val transform = Matrix()
+        if (!transform.setPolyToPoly(src, 0, dst, 0, 3)) return null
         val result = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
-        Canvas(result).drawBitmap(source, m, Paint(Paint.FILTER_BITMAP_FLAG))
+        Canvas(result).drawBitmap(source, transform, Paint(Paint.FILTER_BITMAP_FLAG))
         return result
     }
-
     fun cosineSimilarity(a: FloatArray, b: FloatArray): Float {
         if (a.size != 256 || b.size != 256) return -1f
         var dot = 0f
