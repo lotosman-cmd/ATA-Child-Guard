@@ -41,8 +41,8 @@ class MainActivity : AppCompatActivity() {
     private var startedAt = 0L
     private var lockedDemo = false
     private val profileStore by lazy { ChildProfileStore(this) }
-    private val profilePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) validateAndSaveChildPhoto(uri)
+    private val profilePicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) validateAndSaveChildPhotos(uris.take(5))
     }
     private val detector by lazy {
         FaceDetection.getClient(
@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(4, 9, 4, 9)
             }
         root.addView(text("خود قفل کودک", 25f, true))
-        root.addView(text("نسخه آزمایشی ۰٫۵", 13f))
+        root.addView(text("نسخه آزمایشی ۰٫۶", 13f))
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -92,7 +92,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(status)
         timerText = text("۰۰:۱۰", 28f, true)
         root.addView(timerText)
-        val enroll = Button(this).apply { text = "ثبت عکس مرجع کودک"; setOnClickListener { profilePicker.launch("image/*") } }
+        val enroll = Button(this).apply { text = "ثبت ۱ تا ۵ عکس کودک"; setOnClickListener { profilePicker.launch("image/*") } }
         val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; resetTimer(); status.text = "حالت کودک: تشخیص حضور چهره آغاز می‌شود." ; ensureCamera() } }
         val adult = Button(this).apply { text = "بزرگسال گوشی را باز کرده"; setOnClickListener { childSession = false; resetTimer(); status.text = "حالت بزرگسال: این نوبت از قفل آزمایشی معاف است." } }
         val start = Button(this).apply { text = "شروع دوربین جلو"; setOnClickListener { ensureCamera() } }
@@ -100,32 +100,51 @@ class MainActivity : AppCompatActivity() {
         val testLock = Button(this).apply { text = "آزمایش قفل واقعی صفحه"; setOnClickListener { lockForTest() } }
         val reset = Button(this).apply { text = "شروع نوبت جدید"; setOnClickListener { childSession = true; lockedDemo = false; resetTimer(); status.text = "نوبت جدید: حالت کودک انتخاب شد." } }
         listOf(enroll, child, adult, start, adminButton, testLock, reset).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
-        root.addView(text("عکس مرجع کودک به‌صورت رمزگذاری‌شده روی همین گوشی ذخیره می‌شود. این نسخه هنوز تطبیق هویت با عکس مرجع را انجام نمی‌دهد؛ بنابراین قفل خودکار هویتی فعال نیست.", 12f))
+        root.addView(text("۱ تا ۵ عکس مرجع از زاویه‌ها و نورهای متفاوت به‌صورت رمزگذاری‌شده ذخیره می‌شود. تطبیق هویت هنوز فعال نیست؛ قفل خودکار تا زمان افزودن و آزمون مدل شناسایی غیرفعال می‌ماند.", 12f))
         setContentView(root)
     }
 
 
-    private fun validateAndSaveChildPhoto(uri: Uri) {
-        try {
-            val image = InputImage.fromFilePath(this, uri)
-            detector.process(image)
-                .addOnSuccessListener { faces ->
-                    if (faces.size != 1) {
-                        status.text = "برای ثبت، تصویری با دقیقاً یک چهره واضح انتخاب کنید."
-                        return@addOnSuccessListener
+    private fun validateAndSaveChildPhotos(uris: List<Uri>) {
+        val validSamples = mutableListOf<ByteArray>()
+        var remaining = uris.size
+        var rejected = 0
+        status.text = "در حال بررسی عکس‌های انتخاب‌شده..."
+        uris.forEach { uri ->
+            try {
+                val image = InputImage.fromFilePath(this, uri)
+                detector.process(image)
+                    .addOnSuccessListener { faces ->
+                        if (faces.size == 1) {
+                            try {
+                                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                if (bytes != null) validSamples.add(bytes) else rejected++
+                            } catch (_: Exception) { rejected++ }
+                        } else {
+                            rejected++
+                        }
                     }
-                    try {
-                        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                            ?: throw IllegalStateException("امکان خواندن تصویر نیست")
-                        profileStore.save(bytes)
-                        status.text = "عکس مرجع با رمزگذاری محلی ثبت شد. تطبیق هویت هنوز در نسخه بعدی اضافه می‌شود."
-                    } catch (_: Exception) {
-                        status.text = "ذخیره امن عکس ناموفق بود."
+                    .addOnFailureListener { rejected++ }
+                    .addOnCompleteListener {
+                        remaining--
+                        if (remaining == 0) {
+                            if (validSamples.isEmpty()) {
+                                status.text = "هیچ عکس معتبری ثبت نشد؛ هر تصویر باید دقیقاً یک چهره داشته باشد."
+                            } else {
+                                try {
+                                    profileStore.saveAll(validSamples.take(5))
+                                    status.text = "${validSamples.size} عکس رمزگذاری شد. ${rejected} عکس به دلیل خطا یا تعداد چهره نامعتبر کنار گذاشته شد. شناسایی هویت هنوز فعال نیست."
+                                } catch (_: Exception) {
+                                    status.text = "ذخیره امن عکس‌ها ناموفق بود."
+                                }
+                            }
+                        }
                     }
-                }
-                .addOnFailureListener { status.text = "چهره در عکس بررسی نشد؛ تصویر دیگری انتخاب کنید." }
-        } catch (_: Exception) {
-            status.text = "بازکردن تصویر ناموفق بود."
+            } catch (_: Exception) {
+                rejected++
+                remaining--
+                if (remaining == 0) status.text = "خواندن عکس‌ها ناموفق بود."
+            }
         }
     }
 
