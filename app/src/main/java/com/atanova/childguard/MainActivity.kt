@@ -52,6 +52,8 @@ class MainActivity : AppCompatActivity() {
     private var cameraProvider: ProcessCameraProvider? = null
     private var childSession = true
     private var startedAt = 0L
+    private var blinkClosedSeen = false
+    private var blinkChallengeDone = false
     private var lockedDemo = false
     private val profileStore by lazy { ChildProfileStore(this) }
     private val profilePicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
@@ -62,6 +64,7 @@ class MainActivity : AppCompatActivity() {
             FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                 .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
                 .build()
         )
     }
@@ -95,7 +98,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(4, 9, 4, 9)
             }
         root.addView(text("خود قفل کودک", 25f, true))
-        root.addView(text("نسخه آزمایشی ۰٫۸", 13f))
+        root.addView(text("نسخه ۱٫۰٫۰", 13f))
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -108,8 +111,8 @@ class MainActivity : AppCompatActivity() {
         timerText = text("۰۰:۱۰", 28f, true)
         root.addView(timerText)
         val enroll = Button(this).apply { text = "ثبت ۱ تا ۵ عکس کودک"; setOnClickListener { profilePicker.launch("image/*") } }
-        val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; resetTimer(); status.text = "حالت کودک: تشخیص حضور چهره آغاز می‌شود." ; ensureCamera() } }
-        val adult = Button(this).apply { text = "بزرگسال گوشی را باز کرده"; setOnClickListener { childSession = false; resetTimer(); status.text = "حالت بزرگسال: این نوبت از قفل آزمایشی معاف است." } }
+        val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; resetTimer(); status.text = "حالت کودک: ابتدا یک بار پلک بزنید تا بررسی زنده‌بودن انجام شود. سپس  تشخیص حضور چهره آغاز می‌شود." ; ensureCamera() } }
+        val adult = Button(this).apply { text = "بزرگسال گوشی را باز کرده"; setOnClickListener { childSession = false; resetTimer(); status.text = "حالت بزرگسال: این نوبت از قفل معاف است." } }
         val start = Button(this).apply { text = "شروع دوربین جلو"; setOnClickListener { ensureCamera() } }
         val adminButton = Button(this).apply { text = "فعال‌سازی مجوز قفل صفحه"; setOnClickListener { requestAdmin() } }
         val testLock = Button(this).apply { text = "آزمایش قفل واقعی صفحه"; setOnClickListener { lockForTest() } }
@@ -244,7 +247,7 @@ class MainActivity : AppCompatActivity() {
                                 status.text = if (remaining == 0L) {
                                     if (dpm.isAdminActive(admin)) {
                                         lockedDemo = true
-                                        status.text = "هویت ثبت‌شده تطبیق یافت و ۱۰ ثانیه کامل شد؛ صفحه قفل می‌شود."
+                                        status.text = "چهره تطبیق یافت، بررسی پلک انجام شد و ۱۰ ثانیه کامل شد؛ صفحه قفل می‌شود."
                                         dpm.lockNow()
                                     } else {
                                         status.text = "۱۰ ثانیه کامل شد؛ برای قفل واقعی، ابتدا مجوز مدیر دستگاه را فعال کنید."
@@ -267,7 +270,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis)
-                status.text = if (childSession) "دوربین فعال است؛ در انتظار تطبیق چهره کودک." else "حالت بزرگسال؛ این نوبت معاف است."
+                status.text = if (childSession) "دوربین فعال است؛ در انتظار تطبیق چهره و بررسی پلک." else "حالت بزرگسال؛ این نوبت معاف است."
             } catch (_: Exception) { status.text = "راه‌اندازی دوربین ناموفق بود." }
         }, ContextCompat.getMainExecutor(this))
     }
