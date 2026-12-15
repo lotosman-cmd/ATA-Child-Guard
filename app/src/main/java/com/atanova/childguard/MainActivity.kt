@@ -117,7 +117,24 @@ class MainActivity : AppCompatActivity() {
         val adminButton = Button(this).apply { text = "فعال‌سازی مجوز قفل صفحه"; setOnClickListener { requestAdmin() } }
         val testLock = Button(this).apply { text = "آزمایش قفل واقعی صفحه"; setOnClickListener { lockForTest() } }
         val reset = Button(this).apply { text = "شروع نوبت جدید"; setOnClickListener { childSession = true; lockedDemo = false; resetTimer(); resetLivenessChallenge(); status.text = "نوبت جدید: حالت کودک انتخاب شد." } }
-        listOf(enroll, child, adult, start, adminButton, testLock, reset).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        val deleteProfile = Button(this).apply {
+            text = "حذف اطلاعات چهره کودک"
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("حذف اطلاعات چهره")
+                    .setMessage("نمونه‌های رمزگذاری‌شده چهره کودک و کلید رمزگذاری آن از این گوشی حذف شوند؟")
+                    .setNegativeButton("انصراف", null)
+                    .setPositiveButton("حذف") { _, _ ->
+                        val deleted = profileStore.delete()
+                        childEmbeddings = emptyList()
+                        resetTimer()
+                        resetLivenessChallenge()
+                        status.text = if (deleted) "اطلاعات چهره کودک حذف شد." else "حذف اطلاعات انجام نشد؛ دوباره تلاش کنید."
+                    }
+                    .show()
+            }
+        }
+        listOf(enroll, child, adult, start, adminButton, testLock, reset, deleteProfile).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
         root.addView(text("۱ تا ۵ نمونه چهره به بردارهای عددی هویت تبدیل و رمزگذاری می‌شوند. قفل پس از تطبیق مداوم چهره با نمونه ثبت‌شده آزمایش می‌شود؛ آستانه باید روی گوشی واقعی ارزیابی شود.", 12f))
         setContentView(root)
     }
