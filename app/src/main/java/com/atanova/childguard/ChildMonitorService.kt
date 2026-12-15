@@ -54,6 +54,7 @@ class ChildMonitorService : LifecycleService() {
     private var lockedOnce = false
     private var receiverRegistered = false
     private var lastStatusUpdate = 0L
+    @Volatile private var serviceAlive = false
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -66,6 +67,7 @@ class ChildMonitorService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        serviceAlive = true
         worker = Executors.newSingleThreadExecutor()
         engine = FaceEmbeddingEngine(this)
         detector = FaceDetection.getClient(
@@ -115,11 +117,11 @@ class ChildMonitorService : LifecycleService() {
     }
 
     private fun startCamera() {
-        if (isDestroyed || !getSharedPreferences("monitor", MODE_PRIVATE).getBoolean("child_mode", true)) return
+        if (!serviceAlive || !getSharedPreferences("monitor", MODE_PRIVATE).getBoolean("child_mode", true)) return
         if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
-            if (isDestroyed || !getSharedPreferences("monitor", MODE_PRIVATE).getBoolean("child_mode", true)) return@addListener
+            if (!serviceAlive || !getSharedPreferences("monitor", MODE_PRIVATE).getBoolean("child_mode", true)) return@addListener
             try {
                 val cameraProvider = future.get()
                 provider = cameraProvider
@@ -150,7 +152,7 @@ class ChildMonitorService : LifecycleService() {
     }
 
     private fun analyzeFrame(proxy: ImageProxy) {
-        if (isDestroyed || frameBusy || lockedOnce) {
+        if (!serviceAlive || frameBusy || lockedOnce) {
             proxy.close()
             return
         }
@@ -164,7 +166,7 @@ class ChildMonitorService : LifecycleService() {
         detector.process(InputImage.fromBitmap(bitmap, 0))
             .addOnSuccessListener(worker) { faces ->
                 try {
-                    if (isDestroyed || lockedOnce) return@addOnSuccessListener
+                    if (!serviceAlive || lockedOnce) return@addOnSuccessListener
                     val matched = if (faces.size == 1) {
                         val live = engine.embed(bitmap, faces[0])
                         live != null && embeddings.any { engine.cosineSimilarity(live, it) >= 0.34f }
@@ -272,6 +274,7 @@ class ChildMonitorService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        serviceAlive = false
         stopCamera()
         if (receiverRegistered) {
             try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
