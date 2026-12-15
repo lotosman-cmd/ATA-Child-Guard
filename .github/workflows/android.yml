@@ -19,6 +19,12 @@ jobs:
           java-version: '17'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+      - name: Prepare licensed Intel face embedding model
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL --retry 3 'https://raw.githubusercontent.com/hugocornellier/face_detection_tflite/04937ff12ad36aff1f26cc921ecbe8be86f66de2/assets/models/intel0095_float32.tflite' -o app/src/main/assets/intel0095_float32.tflite
+          test $(stat -c%s app/src/main/assets/intel0095_float32.tflite) -gt 4000000
+          curl -fL 'https://raw.githubusercontent.com/openvinotoolkit/open_model_zoo/master/LICENSE' -o app/src/main/assets/INTEL_FACE_MODEL_LICENSE.txt
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK
