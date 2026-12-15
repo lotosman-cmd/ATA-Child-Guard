@@ -3,32 +3,64 @@ package com.atanova.childguard
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
-import java.nio.ByteBuffer
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Stores the selected child reference image encrypted with an Android Keystore AES-GCM key.
- * This is enrollment storage only; it does not perform face identity matching.
+ * Stores child reference images encrypted with an Android Keystore AES-GCM key.
+ * These are enrollment samples only; this class does not identify faces.
  */
 class ChildProfileStore(context: Context) {
     private val file = File(context.filesDir, "child-reference.enc")
     private val alias = "ata_child_profile_key"
 
-    fun save(imageBytes: ByteArray) {
+    fun save(imageBytes: ByteArray) = saveAll(listOf(imageBytes))
+
+    fun saveAll(images: List<ByteArray>) {
+        require(images.isNotEmpty() && images.size <= 5) { "Choose between 1 and 5 images." }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val encrypted = cipher.doFinal(imageBytes)
-        val iv = cipher.iv
-        val output = ByteBuffer.allocate(4 + iv.size + encrypted.size)
-            .putInt(iv.size)
-            .put(iv)
-            .put(encrypted)
-            .array()
-        file.writeBytes(output)
+        val outputBytes = ByteArrayOutputStream()
+        DataOutputStream(outputBytes).use { output ->
+            output.writeInt(images.size)
+            images.forEach { bytes ->
+                cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+                val encrypted = cipher.doFinal(bytes)
+                val iv = cipher.iv
+                output.writeInt(iv.size)
+                output.write(iv)
+                output.writeInt(encrypted.size)
+                output.write(encrypted)
+            }
+        }
+        file.writeBytes(outputBytes.toByteArray())
+    }
+
+    fun loadAll(): List<ByteArray> {
+        if (!hasProfile()) return emptyList()
+        val input = DataInputStream(ByteArrayInputStream(file.readBytes()))
+        input.use {
+            val count = it.readInt()
+            require(count in 1..5) { "Invalid child profile." }
+            return List(count) {
+                val ivSize = input.readInt()
+                require(ivSize in 12..16)
+                val iv = ByteArray(ivSize).also(input::readFully)
+                val encryptedSize = input.readInt()
+                require(encryptedSize in 16..20_000_000)
+                val encrypted = ByteArray(encryptedSize).also(input::readFully)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+                cipher.doFinal(encrypted)
+            }
+        }
     }
 
     fun hasProfile(): Boolean = file.exists() && file.length() > 20
