@@ -105,7 +105,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(4, 9, 4, 9)
             }
         root.addView(text("خود قفل کودک", 25f, true))
-        root.addView(text("نسخه ۱٫۱٫۲", 13f))
+        root.addView(text("نسخه ۱٫۱٫۳", 13f))
         if (showHelp) {
             root.addView(text("راهنمای استفاده", 22f, true))
             root.addView(text("۱) ابتدا از بخش ثبت عکس کودک یا ثبت عکس مستقیم با دوربین، نمونه چهره کودک را ثبت کنید. عکس باید واضح و ترجیحاً روبه‌رو باشد و در هر عکس فقط یک چهره دیده شود.", 15f))
@@ -224,15 +224,15 @@ class MainActivity : AppCompatActivity() {
     private fun processEnrollmentPhoto(uris: List<Uri>, index: Int, vectors: MutableList<ByteArray>) {
         if (index >= uris.size) {
             if (vectors.isEmpty()) {
-                status.text = "هیچ نمونه معتبری ثبت نشد. عکس واضح و روبه‌رو انتخاب کنید."
+                setStatus("هیچ نمونه معتبری ثبت نشد. عکس واضح و روبه‌رو انتخاب کنید.")
                 return
             }
             try {
                 profileStore.saveAll(vectors)
                 childEmbeddings = vectors.map { bytesToFloats(it) }
-                status.text = "${vectors.size} نمونه هویت کودک به‌صورت رمزگذاری‌شده ثبت شد."
+                setStatus("${vectors.size} نمونه هویت کودک به‌صورت رمزگذاری‌شده ثبت شد.")
             } catch (_: Exception) {
-                status.text = "ذخیره امن ویژگی‌های چهره ناموفق بود."
+                setStatus("ذخیره امن ویژگی‌های چهره ناموفق بود.")
             }
             return
         }
