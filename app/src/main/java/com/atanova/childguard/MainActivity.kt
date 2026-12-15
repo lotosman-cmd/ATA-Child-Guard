@@ -54,8 +54,6 @@ class MainActivity : AppCompatActivity() {
     private var startedAt = 0L
     private var blinkClosedSeen = false
     private var blinkChallengeDone = false
-    private var blinkClosedSeen = false
-    private var blinkChallengeDone = false
     private var lockedDemo = false
     private val profileStore by lazy { ChildProfileStore(this) }
     private val profilePicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
@@ -327,6 +325,11 @@ class MainActivity : AppCompatActivity() {
                 Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true).also { raw.recycle() }
             }
         } catch (_: Exception) { null }
+    }
+
+    private fun resetLivenessChallenge() {
+        blinkClosedSeen = false
+        blinkChallengeDone = false
     }
 
     private fun resetTimer() {
