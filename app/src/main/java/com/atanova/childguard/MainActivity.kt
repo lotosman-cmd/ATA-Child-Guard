@@ -57,6 +57,7 @@ class MainActivity : AppCompatActivity() {
     private var blinkChallengeDone = false
     private var lockedDemo = false
     private var showHelp = false
+    private var cameraEnabled = false
     private val profileStore by lazy { ChildProfileStore(this) }
     private val profilePicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) validateAndSaveChildPhotos(uris.take(5))
@@ -133,7 +134,7 @@ class MainActivity : AppCompatActivity() {
         }
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(240)).apply {
                 setMargins(0, 12, 0, 12)
             }
         }
@@ -142,11 +143,11 @@ class MainActivity : AppCompatActivity() {
         root.addView(status)
         timerText = text("۰۰:۱۰", 28f, true)
         root.addView(timerText)
-        val help = Button(this).apply { text = "راهنما"; setOnClickListener { showHelp = true; buildUi() } }
+        val help = Button(this).apply { text = "راهنما"; setOnClickListener { stopCamera(); showHelp = true; buildUi() } }
         val enroll = Button(this).apply { text = "ثبت ۱ تا ۵ عکس کودک"; setOnClickListener { profilePicker.launch("image/*") } }
         val enrollCamera = Button(this).apply { text = "ثبت عکس مستقیم با دوربین"; setOnClickListener { cameraEnrollment.launch(null) } }
-        val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; resetTimer(); resetLivenessChallenge(); status.text = "حالت کودک: ابتدا یک بار پلک بزنید تا بررسی زنده‌بودن انجام شود. سپس  تشخیص حضور چهره آغاز می‌شود." ; ensureCamera() } }
-        val adult = Button(this).apply { text = "بزرگسال گوشی را باز کرده"; setOnClickListener { childSession = false; resetTimer(); status.text = "حالت بزرگسال: این نوبت از قفل معاف است." } }
+        val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; resetTimer(); resetLivenessChallenge(); setStatus("حالت کودک: ابتدا یک بار پلک بزنید تا بررسی زنده‌بودن انجام شود. سپس تشخیص حضور چهره آغاز می‌شود."); ensureCamera() } }
+        val adult = Button(this).apply { text = "بزرگسال گوشی را باز کرده"; setOnClickListener { childSession = false; stopCamera(); resetTimer(); timerText.text = "معاف"; status.text = "حالت بزرگسال: این نوبت از قفل معاف است." } }
         val start = Button(this).apply { text = "شروع دوربین جلو"; setOnClickListener { ensureCamera() } }
         val adminButton = Button(this).apply { text = "فعال‌سازی مجوز قفل صفحه"; setOnClickListener { requestAdmin() } }
         val testLock = Button(this).apply { text = "آزمایش قفل واقعی صفحه"; setOnClickListener { lockForTest() } }
@@ -170,9 +171,21 @@ class MainActivity : AppCompatActivity() {
         }
         listOf(help, enroll, enrollCamera, child, adult, start, adminButton, testLock, reset, deleteProfile).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
         root.addView(text("۱ تا ۵ نمونه چهره به بردارهای عددی هویت تبدیل و رمزگذاری می‌شوند. قفل پس از تطبیق مداوم چهره با نمونه ثبت‌شده آزمایش می‌شود؛ آستانه باید روی گوشی واقعی ارزیابی شود.", 12f))
-        setContentView(root)
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
+        setContentView(scroll)
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun stopCamera() {
+        cameraEnabled = false
+        cameraProvider?.unbindAll()
+        frameBusy = false
+    }
+
+    private fun setStatus(message: String) {
+        runOnUiThread { if (!isFinishing && !showHelp && ::status.isInitialized) status.text = message }
+    }
 
     private fun validateAndSaveChildBitmap(bitmap: Bitmap) {
         status.text = "در حال بررسی عکس گرفته‌شده با دوربین..."
@@ -278,6 +291,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCamera() {
+        cameraEnabled = true
         childEmbeddings = try { profileStore.loadAll().map { bytesToFloats(it) } } catch (_: Exception) { emptyList() }
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
@@ -288,6 +302,7 @@ class MainActivity : AppCompatActivity() {
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             analysis.setAnalyzer(executor) { proxy ->
+                if (!cameraEnabled || showHelp || isFinishing) { proxy.close(); return@setAnalyzer }
                 if (frameBusy) { proxy.close(); return@setAnalyzer }
                 frameBusy = true
                 val bitmap = imageProxyToBitmap(proxy)
@@ -298,6 +313,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 detector.process(InputImage.fromBitmap(bitmap, 0))
                     .addOnSuccessListener(executor) { faces ->
+                        if (!cameraEnabled || showHelp || isFinishing) { bitmap.recycle(); frameBusy = false; return@addOnSuccessListener }
                         if (!childSession) {
                             runOnUiThread {
                                 status.text = "حالت بزرگسال فعال است؛ این نوبت معاف است."
@@ -338,16 +354,18 @@ class MainActivity : AppCompatActivity() {
                                 val elapsed = (SystemClock.elapsedRealtime() - startedAt) / 1000
                                 val remaining = (10 - elapsed).coerceAtLeast(0)
                                 timerText.text = "۰۰:%02d".format(remaining)
-                                status.text = if (remaining == 0L) {
+                                if (remaining == 0L) {
+                                    lockedDemo = true
+                                    timerText.text = "۰۰:۰۰"
                                     if (dpm.isAdminActive(admin)) {
-                                        lockedDemo = true
-                                        status.text = "چهره تطبیق یافت، بررسی پلک انجام شد و ۱۰ ثانیه کامل شد؛ صفحه قفل می‌شود."
+                                        status.text = "چهره تطبیق یافت و ۱۰ ثانیه کامل شد؛ صفحه قفل می‌شود."
                                         dpm.lockNow()
                                     } else {
-                                        status.text = "۱۰ ثانیه کامل شد؛ برای قفل واقعی، ابتدا مجوز مدیر دستگاه را فعال کنید."
+                                        status.text = "۱۰ ثانیه کامل شد؛ قفل انجام نشد. ابتدا مجوز مدیر دستگاه را فعال کنید و سپس نوبت جدید را آغاز کنید."
                                     }
-                                    "تطبیق چهره کودک و شمارش ۱۰ ثانیه کامل شد."
-                                } else "چهره با نمونه ثبت‌شده تطبیق دارد؛ شمارش ادامه دارد."
+                                } else {
+                                    status.text = "چهره با نمونه ثبت‌شده تطبیق دارد؛ شمارش ادامه دارد."
+                                }
                             } else if (!matched && !lockedDemo) {
                                 resetTimer()
                                 status.text = if (faces.size == 1) "چهره با نمونه کودک تطبیق ندارد؛ شمارش صفر شد." else "چهره یکتا و قابل تطبیق دیده نمی‌شود؛ شمارش صفر شد."
@@ -439,7 +457,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        cameraProvider?.unbindAll()
+        stopCamera()
         detector.close()
         embeddingEngine.close()
         executor.shutdown()
