@@ -74,7 +74,7 @@ class MainActivity : AppCompatActivity() {
                 if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
                 setPadding(4, 9, 4, 9)
             }
-        root.addView(text("خود خاموش کودک", 25f, true))
+        root.addView(text("خود قفل کودک", 25f, true))
         root.addView(text("نسخه آزمایشی ۰٫۳", 13f))
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
