@@ -24,6 +24,7 @@ class FaceEmbeddingEngine(context: Context) : Closeable {
     private val input: ByteBuffer
     private val inputShape: IntArray
     private val outputShape: IntArray
+    private val output: ByteBuffer
 
     init {
         val modelBytes = context.assets.open("intel0095_float32.tflite").use { it.readBytes() }
@@ -40,7 +41,11 @@ class FaceEmbeddingEngine(context: Context) : Closeable {
         require(outputShape.fold(1) { a, b -> a * b } == 256) {
             "Unexpected face model output tensor: ${outputShape.contentToString()}"
         }
+        require(interpreter.getOutputTensor(0).dataType() == org.tensorflow.lite.DataType.FLOAT32) {
+            "Face embedding output must be FLOAT32"
+        }
         input = ByteBuffer.allocateDirect(1 * 128 * 128 * 3 * 4).order(ByteOrder.nativeOrder())
+        output = ByteBuffer.allocateDirect(256 * 4).order(ByteOrder.nativeOrder())
     }
 
     fun embed(bitmap: Bitmap, face: Face): FloatArray? {
@@ -68,31 +73,10 @@ class FaceEmbeddingEngine(context: Context) : Closeable {
             }
             input.rewind()
 
-            val output: Any = when (outputShape.size) {
-                2 -> Array(1) { FloatArray(256) }
-                4 -> Array(1) { Array(256) { Array(1) { FloatArray(1) } } }
-                else -> throw IllegalStateException("Unsupported output tensor: ${outputShape.contentToString()}")
-            }
+            output.rewind()
             interpreter.run(input, output)
-            val vector = when (val value = output) {
-                is Array<*> -> when (val first = value[0]) {
-                    is FloatArray -> first.copyOf()
-                    is Array<*> -> {
-                        val result = FloatArray(256)
-                        var k = 0
-                        for (channel in first) {
-                            val row = channel as Array<*>
-                            for (height in row) {
-                                val cols = height as FloatArray
-                                for (v in cols) result[k++] = v
-                            }
-                        }
-                        result
-                    }
-                    else -> return null
-                }
-                else -> return null
-            }
+            output.rewind()
+            val vector = FloatArray(256) { output.float }
             if (vector.size != 256 || vector.any { !it.isFinite() }) return null
             var normSquared = 0.0
             for (v in vector) normSquared += v.toDouble() * v.toDouble()
