@@ -54,6 +54,8 @@ class MainActivity : AppCompatActivity() {
     private var startedAt = 0L
     private var blinkClosedSeen = false
     private var blinkChallengeDone = false
+    private var blinkClosedSeen = false
+    private var blinkChallengeDone = false
     private var lockedDemo = false
     private val profileStore by lazy { ChildProfileStore(this) }
     private val profilePicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
@@ -111,12 +113,12 @@ class MainActivity : AppCompatActivity() {
         timerText = text("۰۰:۱۰", 28f, true)
         root.addView(timerText)
         val enroll = Button(this).apply { text = "ثبت ۱ تا ۵ عکس کودک"; setOnClickListener { profilePicker.launch("image/*") } }
-        val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; resetTimer(); status.text = "حالت کودک: ابتدا یک بار پلک بزنید تا بررسی زنده‌بودن انجام شود. سپس  تشخیص حضور چهره آغاز می‌شود." ; ensureCamera() } }
+        val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; resetTimer(); resetLivenessChallenge(); status.text = "حالت کودک: ابتدا یک بار پلک بزنید تا بررسی زنده‌بودن انجام شود. سپس  تشخیص حضور چهره آغاز می‌شود." ; ensureCamera() } }
         val adult = Button(this).apply { text = "بزرگسال گوشی را باز کرده"; setOnClickListener { childSession = false; resetTimer(); status.text = "حالت بزرگسال: این نوبت از قفل معاف است." } }
         val start = Button(this).apply { text = "شروع دوربین جلو"; setOnClickListener { ensureCamera() } }
         val adminButton = Button(this).apply { text = "فعال‌سازی مجوز قفل صفحه"; setOnClickListener { requestAdmin() } }
         val testLock = Button(this).apply { text = "آزمایش قفل واقعی صفحه"; setOnClickListener { lockForTest() } }
-        val reset = Button(this).apply { text = "شروع نوبت جدید"; setOnClickListener { childSession = true; lockedDemo = false; resetTimer(); status.text = "نوبت جدید: حالت کودک انتخاب شد." } }
+        val reset = Button(this).apply { text = "شروع نوبت جدید"; setOnClickListener { childSession = true; lockedDemo = false; resetTimer(); resetLivenessChallenge(); status.text = "نوبت جدید: حالت کودک انتخاب شد." } }
         listOf(enroll, child, adult, start, adminButton, testLock, reset).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
         root.addView(text("۱ تا ۵ نمونه چهره به بردارهای عددی هویت تبدیل و رمزگذاری می‌شوند. قفل پس از تطبیق مداوم چهره با نمونه ثبت‌شده آزمایش می‌شود؛ آستانه باید روی گوشی واقعی ارزیابی شود.", 12f))
         setContentView(root)
@@ -235,11 +237,25 @@ class MainActivity : AppCompatActivity() {
                         }
                         val matched = if (faces.size == 1) {
                             val live = embeddingEngine.embed(bitmap, faces[0])
-                            live != null && childEmbeddings.any { embeddingEngine.cosineSimilarity(live, it) >= 0.45f }
+                            live != null && childEmbeddings.any { embeddingEngine.cosineSimilarity(live, it) >= 0.34f }
                         } else false
+                        if (matched && !blinkChallengeDone) {
+                            val face = faces[0]
+                            val leftEye = face.leftEyeOpenProbability
+                            val rightEye = face.rightEyeOpenProbability
+                            if (leftEye != null && rightEye != null) {
+                                if (leftEye < 0.25f && rightEye < 0.25f) blinkClosedSeen = true
+                                if (blinkClosedSeen && leftEye > 0.65f && rightEye > 0.65f) blinkChallengeDone = true
+                            }
+                        }
+                        val liveGatePassed = blinkChallengeDone
                         bitmap.recycle()
                         runOnUiThread {
-                            if (matched && !lockedDemo) {
+                            if (matched && !lockedDemo && !liveGatePassed) {
+                                resetTimer()
+                                status.text = "چهره تطبیق دارد؛ برای شروع شمارش یک بار پلک بزنید."
+                                timerText.text = "پلک"
+                            } else if (matched && !lockedDemo) {
                                 if (startedAt == 0L) startedAt = SystemClock.elapsedRealtime()
                                 val elapsed = (SystemClock.elapsedRealtime() - startedAt) / 1000
                                 val remaining = (10 - elapsed).coerceAtLeast(0)
