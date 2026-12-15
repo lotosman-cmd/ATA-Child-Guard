@@ -59,6 +59,10 @@ class MainActivity : AppCompatActivity() {
     private val profilePicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) validateAndSaveChildPhotos(uris.take(5))
     }
+    private val cameraEnrollment = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) validateAndSaveChildBitmap(bitmap)
+        else status.text = "عکس‌برداری لغو شد؛ اطلاعات قبلی تغییری نکرد."
+    }
     private val detector by lazy {
         FaceDetection.getClient(
             FaceDetectorOptions.Builder()
@@ -98,7 +102,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(4, 9, 4, 9)
             }
         root.addView(text("خود قفل کودک", 25f, true))
-        root.addView(text("نسخه ۱٫۰٫۰", 13f))
+        root.addView(text("نسخه ۱٫۱٫۱", 13f))
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -111,6 +115,7 @@ class MainActivity : AppCompatActivity() {
         timerText = text("۰۰:۱۰", 28f, true)
         root.addView(timerText)
         val enroll = Button(this).apply { text = "ثبت ۱ تا ۵ عکس کودک"; setOnClickListener { profilePicker.launch("image/*") } }
+        val enrollCamera = Button(this).apply { text = "ثبت عکس مستقیم با دوربین"; setOnClickListener { cameraEnrollment.launch(null) } }
         val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; resetTimer(); resetLivenessChallenge(); status.text = "حالت کودک: ابتدا یک بار پلک بزنید تا بررسی زنده‌بودن انجام شود. سپس  تشخیص حضور چهره آغاز می‌شود." ; ensureCamera() } }
         val adult = Button(this).apply { text = "بزرگسال گوشی را باز کرده"; setOnClickListener { childSession = false; resetTimer(); status.text = "حالت بزرگسال: این نوبت از قفل معاف است." } }
         val start = Button(this).apply { text = "شروع دوربین جلو"; setOnClickListener { ensureCamera() } }
@@ -134,11 +139,40 @@ class MainActivity : AppCompatActivity() {
                     .show()
             }
         }
-        listOf(enroll, child, adult, start, adminButton, testLock, reset, deleteProfile).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        listOf(enroll, enrollCamera, child, adult, start, adminButton, testLock, reset, deleteProfile).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
         root.addView(text("۱ تا ۵ نمونه چهره به بردارهای عددی هویت تبدیل و رمزگذاری می‌شوند. قفل پس از تطبیق مداوم چهره با نمونه ثبت‌شده آزمایش می‌شود؛ آستانه باید روی گوشی واقعی ارزیابی شود.", 12f))
         setContentView(root)
     }
 
+
+    private fun validateAndSaveChildBitmap(bitmap: Bitmap) {
+        status.text = "در حال بررسی عکس گرفته‌شده با دوربین..."
+        detector.process(InputImage.fromBitmap(bitmap, 0))
+            .addOnSuccessListener(executor) { faces ->
+                val vector = if (faces.size == 1) embeddingEngine.embed(bitmap, faces[0]) else null
+                bitmap.recycle()
+                runOnUiThread {
+                    if (vector == null) {
+                        status.text = "ثبت انجام نشد؛ باید فقط یک چهره واضح و روبه‌رو در عکس باشد."
+                    } else {
+                        try {
+                            val encoded = floatsToBytes(vector)
+                            profileStore.saveAll(listOf(encoded))
+                            childEmbeddings = listOf(vector)
+                            resetTimer()
+                            resetLivenessChallenge()
+                            status.text = "نمونه چهره گرفته‌شده با دوربین، به‌صورت رمزگذاری‌شده ثبت شد."
+                        } catch (_: Exception) {
+                            status.text = "ذخیره امن نمونه دوربین ناموفق بود."
+                        }
+                    }
+                }
+            }
+            .addOnFailureListener(executor) {
+                bitmap.recycle()
+                runOnUiThread { status.text = "تحلیل عکس دوربین ناموفق بود." }
+            }
+    }
 
     private fun validateAndSaveChildPhotos(uris: List<Uri>) {
         status.text = "در حال استخراج ویژگی چهره از عکس‌ها..."
