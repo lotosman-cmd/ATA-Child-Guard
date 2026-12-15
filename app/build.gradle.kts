@@ -9,8 +9,12 @@ android {
         applicationId = "com.atanova.childguard"
         minSdk = 23
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.2.0"
+        ndk {
+            // This build is optimized for the user's Xiaomi Android 11 (ARM64) phone.
+            abiFilters += listOf("arm64-v8a")
+        }
+        versionCode = 16
+        versionName = "1.2.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
