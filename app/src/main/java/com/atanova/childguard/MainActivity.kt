@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private var blinkClosedSeen = false
     private var blinkChallengeDone = false
     private var lockedDemo = false
+    private var showHelp = false
     private val profileStore by lazy { ChildProfileStore(this) }
     private val profilePicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) validateAndSaveChildPhotos(uris.take(5))
@@ -102,7 +103,32 @@ class MainActivity : AppCompatActivity() {
                 setPadding(4, 9, 4, 9)
             }
         root.addView(text("خود قفل کودک", 25f, true))
-        root.addView(text("نسخه ۱٫۱٫۱", 13f))
+        root.addView(text("نسخه ۱٫۱٫۲", 13f))
+        if (showHelp) {
+            root.addView(text("راهنمای استفاده", 22f, true))
+            root.addView(text("۱) ابتدا از بخش ثبت عکس کودک یا ثبت عکس مستقیم با دوربین، نمونه چهره کودک را ثبت کنید. عکس باید واضح و ترجیحاً روبه‌رو باشد و در هر عکس فقط یک چهره دیده شود.", 15f))
+            root.addView(text("۲) برای قفل واقعی صفحه، فعال‌سازی مجوز قفل صفحه را بزنید و مجوز مدیر دستگاه را در Android تأیید کنید. بدون این مجوز قفل واقعی اجرا نخواهد شد.", 15f))
+            root.addView(text("۳) اگر کودک گوشی را باز کرده است، حالت کودک را انتخاب کنید. دوربین جلو چهره را بررسی می‌کند؛ برای عبور از بررسی اولیه باید یک بار پلک بزند. با تطبیق چهره و حضور پیوسته ۱۰ ثانیه‌ای، صفحه قفل می‌شود.", 15f))
+            root.addView(text("۴) اگر بزرگسال گوشی را باز کرده است، حالت بزرگسال را انتخاب کنید تا همان نوبت استفاده از قفل خودکار معاف شود.", 15f))
+            root.addView(text("۵) با شروع نوبت جدید، بررسی از ابتدا آغاز می‌شود. با حذف اطلاعات چهره کودک می‌توانید نمونه‌های رمزگذاری‌شده را از گوشی حذف کنید.", 15f))
+            root.addView(text("نکات مهم و حریم خصوصی", 18f, true))
+            root.addView(text("برنامه آفلاین کار می‌کند. عکس خام دوربین ذخیره نمی‌شود؛ فقط بردار عددی ویژگی چهره به‌صورت رمزگذاری‌شده نگهداری می‌شود. برنامه‌های عادی Android نمی‌توانند تشخیص دهند چه کسی قفل سیستم را باز کرده است؛ بنابراین انتخاب حالت کودک یا بزرگسال باید دستی انجام شود. بررسی پلک تضمین قطعی در برابر عکس یا ویدئو نیست.", 14f))
+            root.addView(text("ارتباط با سازنده", 20f, true))
+            root.addView(text("ATA Nova Apps", 17f, true))
+            root.addView(text("توسعه‌دهنده و ارائه‌دهنده اپلیکیشن‌های کاربردی در زمینه آموزشی ، افزایش توانمندی و تغییر دیدگاه", 13f))
+            val email = text("ایمیل: Lotosman@gmail.com", 14f)
+            email.setTextColor(Color.rgb(25, 105, 180))
+            email.setOnClickListener { startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:Lotosman@gmail.com"))) }
+            root.addView(email)
+            val telegram = text("تلگرام: @HeavenlyTiger", 14f)
+            telegram.setTextColor(Color.rgb(25, 105, 180))
+            telegram.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/HeavenlyTiger"))) }
+            root.addView(telegram)
+            val back = Button(this).apply { text = "بازگشت"; setOnClickListener { showHelp = false; buildUi() } }
+            root.addView(back, LinearLayout.LayoutParams(-1, -2))
+            setContentView(root)
+            return
+        }
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -114,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(status)
         timerText = text("۰۰:۱۰", 28f, true)
         root.addView(timerText)
+        val help = Button(this).apply { text = "راهنما"; setOnClickListener { showHelp = true; buildUi() } }
         val enroll = Button(this).apply { text = "ثبت ۱ تا ۵ عکس کودک"; setOnClickListener { profilePicker.launch("image/*") } }
         val enrollCamera = Button(this).apply { text = "ثبت عکس مستقیم با دوربین"; setOnClickListener { cameraEnrollment.launch(null) } }
         val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; resetTimer(); resetLivenessChallenge(); status.text = "حالت کودک: ابتدا یک بار پلک بزنید تا بررسی زنده‌بودن انجام شود. سپس  تشخیص حضور چهره آغاز می‌شود." ; ensureCamera() } }
@@ -139,7 +166,7 @@ class MainActivity : AppCompatActivity() {
                     .show()
             }
         }
-        listOf(enroll, enrollCamera, child, adult, start, adminButton, testLock, reset, deleteProfile).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        listOf(help, enroll, enrollCamera, child, adult, start, adminButton, testLock, reset, deleteProfile).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
         root.addView(text("۱ تا ۵ نمونه چهره به بردارهای عددی هویت تبدیل و رمزگذاری می‌شوند. قفل پس از تطبیق مداوم چهره با نمونه ثبت‌شده آزمایش می‌شود؛ آستانه باید روی گوشی واقعی ارزیابی شود.", 12f))
         setContentView(root)
     }
