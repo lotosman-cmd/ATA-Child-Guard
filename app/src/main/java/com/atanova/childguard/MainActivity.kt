@@ -169,7 +169,8 @@ class MainActivity : AppCompatActivity() {
                     .setNegativeButton("انصراف", null)
                     .setPositiveButton("حذف") { _, _ ->
                         getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", false).apply()
-                        stopService(Intent(this@MainActivity, ChildMonitorService::class.java))\n                        val deleted = profileStore.delete()
+                        stopService(Intent(this@MainActivity, ChildMonitorService::class.java))
+                        val deleted = profileStore.delete()
                         childEmbeddings = emptyList()
                         resetTimer()
                         resetLivenessChallenge()
