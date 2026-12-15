@@ -113,7 +113,7 @@ class FaceEmbeddingEngine(context: Context) : Closeable {
             87.3757f, 59.0815f,   // right eye
             64.0336f, 81.9847f,   // nose tip
             44.7324f, 105.5606f,  // left mouth corner
-            83.3344f, 105.5606f   // right mouth corner
+            83.6399f, 105.5606f   // right mouth corner
         )
         val transform = Matrix()
         if (!transform.setPolyToPoly(points, 0, target, 0, 5)) return null
