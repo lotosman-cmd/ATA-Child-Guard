@@ -9,8 +9,8 @@ android {
         applicationId = "com.atanova.childguard"
         minSdk = 23
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.9.0"
+        versionCode = 10
+        versionName = "1.0.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
