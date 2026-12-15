@@ -168,7 +168,8 @@ class MainActivity : AppCompatActivity() {
                     .setMessage("نمونه‌های رمزگذاری‌شده چهره کودک و کلید رمزگذاری آن از این گوشی حذف شوند؟")
                     .setNegativeButton("انصراف", null)
                     .setPositiveButton("حذف") { _, _ ->
-                        getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", false).apply()\n                        stopService(Intent(this@MainActivity, ChildMonitorService::class.java))\n                        val deleted = profileStore.delete()
+                        getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", false).apply()
+                        stopService(Intent(this@MainActivity, ChildMonitorService::class.java))\n                        val deleted = profileStore.delete()
                         childEmbeddings = emptyList()
                         resetTimer()
                         resetLivenessChallenge()
