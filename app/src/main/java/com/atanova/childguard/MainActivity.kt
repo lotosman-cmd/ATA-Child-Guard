@@ -148,7 +148,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(timerText)
         val help = Button(this).apply { text = "راهنما"; setOnClickListener { stopCamera(); showHelp = true; buildUi() } }
         val enroll = Button(this).apply { text = "ثبت ۱ تا ۵ عکس کودک"; setOnClickListener { profilePicker.launch("image/*") } }
-        val enrollCamera = Button(this).apply { text = "ثبت عکس مستقیم با دوربین"; setOnClickListener { cameraEnrollment.launch(null) } }
+        val enrollCamera = Button(this).apply { text = "ثبت عکس مستقیم با دوربین"; setOnClickListener { getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", false).apply(); stopService(Intent(this@MainActivity, ChildMonitorService::class.java)); stopCamera(); cameraEnrollment.launch(null) } }
         val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", true).apply(); resetTimer(); resetLivenessChallenge(); setStatus("حالت کودک: برای ادامه پایش، دوربین جلو در سرویس پس‌زمینه فعال می‌شود."); ensureBackgroundMonitor() } }
         val adult = Button(this).apply { text = "بزرگسال گوشی را باز کرده"; setOnClickListener { childSession = false; getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", false).apply(); stopService(Intent(this@MainActivity, ChildMonitorService::class.java)); stopCamera(); resetTimer(); timerText.text = "معاف"; status.text = "حالت بزرگسال: این نوبت از قفل معاف است؛ پایش دوربین متوقف شد." } }
         val start = Button(this).apply { text = "فعال‌سازی پایش پس‌زمینه"; setOnClickListener { childSession = true; getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", true).apply(); ensureBackgroundMonitor() } }
@@ -163,7 +163,7 @@ class MainActivity : AppCompatActivity() {
                     .setMessage("نمونه‌های رمزگذاری‌شده چهره کودک و کلید رمزگذاری آن از این گوشی حذف شوند؟")
                     .setNegativeButton("انصراف", null)
                     .setPositiveButton("حذف") { _, _ ->
-                        val deleted = profileStore.delete()
+                        getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", false).apply()\n                        stopService(Intent(this@MainActivity, ChildMonitorService::class.java))\n                        val deleted = profileStore.delete()
                         childEmbeddings = emptyList()
                         resetTimer()
                         resetLivenessChallenge()
