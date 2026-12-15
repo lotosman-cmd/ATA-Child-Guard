@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
+import android.net.Uri
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -39,6 +40,10 @@ class MainActivity : AppCompatActivity() {
     private var childSession = true
     private var startedAt = 0L
     private var lockedDemo = false
+    private val profileStore by lazy { ChildProfileStore(this) }
+    private val profilePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) validateAndSaveChildPhoto(uri)
+    }
     private val detector by lazy {
         FaceDetection.getClient(
             FaceDetectorOptions.Builder()
@@ -75,7 +80,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(4, 9, 4, 9)
             }
         root.addView(text("خود قفل کودک", 25f, true))
-        root.addView(text("نسخه آزمایشی ۰٫۳", 13f))
+        root.addView(text("نسخه آزمایشی ۰٫۵", 13f))
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -87,15 +92,41 @@ class MainActivity : AppCompatActivity() {
         root.addView(status)
         timerText = text("۰۰:۱۰", 28f, true)
         root.addView(timerText)
+        val enroll = Button(this).apply { text = "ثبت عکس مرجع کودک"; setOnClickListener { profilePicker.launch("image/*") } }
         val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; resetTimer(); status.text = "حالت کودک: تشخیص حضور چهره آغاز می‌شود." ; ensureCamera() } }
         val adult = Button(this).apply { text = "بزرگسال گوشی را باز کرده"; setOnClickListener { childSession = false; resetTimer(); status.text = "حالت بزرگسال: این نوبت از قفل آزمایشی معاف است." } }
         val start = Button(this).apply { text = "شروع دوربین جلو"; setOnClickListener { ensureCamera() } }
         val adminButton = Button(this).apply { text = "فعال‌سازی مجوز قفل صفحه"; setOnClickListener { requestAdmin() } }
         val testLock = Button(this).apply { text = "آزمایش قفل واقعی صفحه"; setOnClickListener { lockForTest() } }
         val reset = Button(this).apply { text = "شروع نوبت جدید"; setOnClickListener { childSession = true; lockedDemo = false; resetTimer(); status.text = "نوبت جدید: حالت کودک انتخاب شد." } }
-        listOf(child, adult, start, adminButton, testLock, reset).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
-        root.addView(text("هشدار: این نسخه فقط وجود هر چهره‌ای را تشخیص می‌دهد، نه هویت کودک را. پس از ۱۰ ثانیه فقط هشدار آزمایشی می‌دهد و خودکار قفل نمی‌کند.", 12f))
+        listOf(enroll, child, adult, start, adminButton, testLock, reset).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        root.addView(text("عکس مرجع کودک به‌صورت رمزگذاری‌شده روی همین گوشی ذخیره می‌شود. این نسخه هنوز تطبیق هویت با عکس مرجع را انجام نمی‌دهد؛ بنابراین قفل خودکار هویتی فعال نیست.", 12f))
         setContentView(root)
+    }
+
+
+    private fun validateAndSaveChildPhoto(uri: Uri) {
+        try {
+            val image = InputImage.fromFilePath(this, uri)
+            detector.process(image)
+                .addOnSuccessListener { faces ->
+                    if (faces.size != 1) {
+                        status.text = "برای ثبت، تصویری با دقیقاً یک چهره واضح انتخاب کنید."
+                        return@addOnSuccessListener
+                    }
+                    try {
+                        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw IllegalStateException("امکان خواندن تصویر نیست")
+                        profileStore.save(bytes)
+                        status.text = "عکس مرجع با رمزگذاری محلی ثبت شد. تطبیق هویت هنوز در نسخه بعدی اضافه می‌شود."
+                    } catch (_: Exception) {
+                        status.text = "ذخیره امن عکس ناموفق بود."
+                    }
+                }
+                .addOnFailureListener { status.text = "چهره در عکس بررسی نشد؛ تصویر دیگری انتخاب کنید." }
+        } catch (_: Exception) {
+            status.text = "بازکردن تصویر ناموفق بود."
+        }
     }
 
     private fun ensureCamera() {
