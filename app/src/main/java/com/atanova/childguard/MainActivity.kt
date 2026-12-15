@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
         FaceDetection.getClient(
             FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
                 .build()
         )
     }
@@ -94,7 +95,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(4, 9, 4, 9)
             }
         root.addView(text("خود قفل کودک", 25f, true))
-        root.addView(text("نسخه آزمایشی ۰٫۷", 13f))
+        root.addView(text("نسخه آزمایشی ۰٫۸", 13f))
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -241,12 +242,12 @@ class MainActivity : AppCompatActivity() {
                                 val remaining = (10 - elapsed).coerceAtLeast(0)
                                 timerText.text = "۰۰:%02d".format(remaining)
                                 status.text = if (remaining == 0L) {
-                                    lockedDemo = true
                                     if (dpm.isAdminActive(admin)) {
+                                        lockedDemo = true
                                         status.text = "هویت ثبت‌شده تطبیق یافت و ۱۰ ثانیه کامل شد؛ صفحه قفل می‌شود."
                                         dpm.lockNow()
                                     } else {
-                                        "هویت تطبیق یافت، اما برای قفل واقعی باید مجوز مدیر دستگاه را فعال کنید."
+                                        status.text = "۱۰ ثانیه کامل شد؛ برای قفل واقعی، ابتدا مجوز مدیر دستگاه را فعال کنید."
                                     }
                                     "تطبیق چهره کودک و شمارش ۱۰ ثانیه کامل شد."
                                 } else "چهره با نمونه ثبت‌شده تطبیق دارد؛ شمارش ادامه دارد."
