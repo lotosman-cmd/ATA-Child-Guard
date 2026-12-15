@@ -53,6 +53,7 @@ class ChildMonitorService : LifecycleService() {
     private var startedAt = 0L
     private var lockedOnce = false
     private var receiverRegistered = false
+    private var lastStatusUpdate = 0L
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -97,7 +98,7 @@ class ChildMonitorService : LifecycleService() {
             startForeground(NOTIFICATION_ID, notification)
         }
         if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            MonitorNotification.update(this, "مجوز دوربین در دسترس نیست")
+            publishStatus("مجوز دوربین در دسترس نیست")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -105,7 +106,7 @@ class ChildMonitorService : LifecycleService() {
             ChildProfileStore(this).loadAll().map { bytesToFloats(it) }
         } catch (_: Exception) { emptyList() }
         if (embeddings.isEmpty()) {
-            MonitorNotification.update(this, "ابتدا عکس مرجع کودک را در برنامه ثبت کنید")
+            publishStatus("ابتدا عکس مرجع کودک را در برنامه ثبت کنید")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -128,12 +129,12 @@ class ChildMonitorService : LifecycleService() {
                 analysis.setAnalyzer(worker) { proxy -> analyzeFrame(proxy) }
                 cameraProvider.unbindAll()
                 cameraProvider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
-                MonitorNotification.update(this, "دوربین پایش فعال است؛ حالت کودک")
+                publishStatus("دوربین پایش فعال است؛ حالت کودک")
             } catch (_: SecurityException) {
-                MonitorNotification.update(this, "اندروید اجازه دسترسی پس‌زمینه به دوربین را نداد")
+                publishStatus("اندروید اجازه دسترسی پس‌زمینه به دوربین را نداد")
                 stopCamera()
             } catch (_: Exception) {
-                MonitorNotification.update(this, "راه‌اندازی دوربین ناموفق بود")
+                publishStatus("راه‌اندازی دوربین ناموفق بود")
                 stopCamera()
             }
         }, ContextCompat.getMainExecutor(this))
@@ -173,7 +174,7 @@ class ChildMonitorService : LifecycleService() {
                         startedAt = 0L
                         blinkClosedSeen = false
                         blinkChallengeDone = false
-                        MonitorNotification.update(this, "چهره تطبیق ندارد؛ شمارش صفر شد")
+                        publishStatus("چهره تطبیق ندارد؛ شمارش صفر شد")
                         return@addOnSuccessListener
                     }
 
@@ -188,22 +189,22 @@ class ChildMonitorService : LifecycleService() {
                     }
                     if (!blinkChallengeDone) {
                         startedAt = 0L
-                        MonitorNotification.update(this, "چهره تطبیق دارد؛ یک بار پلک بزنید")
+                        publishStatus("چهره تطبیق دارد؛ یک بار پلک بزنید")
                         return@addOnSuccessListener
                     }
                     if (startedAt == 0L) startedAt = SystemClock.elapsedRealtime()
                     val elapsed = (SystemClock.elapsedRealtime() - startedAt) / 1000L
                     val remaining = (10L - elapsed).coerceAtLeast(0L)
-                    MonitorNotification.update(this, "چهره کودک تطبیق دارد؛ قفل در ${remaining} ثانیه")
+                    publishStatus("چهره کودک تطبیق دارد؛ قفل در ${remaining} ثانیه")
                     if (remaining == 0L) {
                         lockedOnce = true
                         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
                         val admin = ComponentName(this, ChildAdminReceiver::class.java)
                         if (dpm.isAdminActive(admin)) {
-                            MonitorNotification.update(this, "۱۰ ثانیه کامل شد؛ صفحه قفل شد")
+                            publishStatus("۱۰ ثانیه کامل شد؛ صفحه قفل شد")
                             dpm.lockNow()
                         } else {
-                            MonitorNotification.update(this, "۱۰ ثانیه کامل شد؛ مجوز مدیر دستگاه فعال نیست")
+                            publishStatus("۱۰ ثانیه کامل شد؛ مجوز مدیر دستگاه فعال نیست")
                         }
                     }
                 } finally {
@@ -215,8 +216,16 @@ class ChildMonitorService : LifecycleService() {
                 if (!bitmap.isRecycled) bitmap.recycle()
                 startedAt = 0L
                 frameBusy = false
-                MonitorNotification.update(this, "خطا در تحلیل چهره")
+                publishStatus("خطا در تحلیل چهره")
             }
+    }
+
+    private fun publishStatus(message: String, force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (force || now - lastStatusUpdate >= 1000L) {
+            lastStatusUpdate = now
+            MonitorNotification.update(this, message)
+        }
     }
 
     private fun bytesToFloats(bytes: ByteArray): FloatArray {
