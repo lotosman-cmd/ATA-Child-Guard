@@ -58,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private var lockedDemo = false
     private var showHelp = false
     private var cameraEnabled = false
+    private var monitorRequested = false
     private val profileStore by lazy { ChildProfileStore(this) }
     private val profilePicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) validateAndSaveChildPhotos(uris.take(5))
@@ -77,7 +78,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startCamera() else status.text = "برای آزمایش، مجوز دوربین لازم است."
+        if (granted) { if (monitorRequested) startBackgroundMonitor() else startCamera() } else status.text = "برای پایش، مجوز دوربین لازم است."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,16 +106,18 @@ class MainActivity : AppCompatActivity() {
                 setPadding(4, 9, 4, 9)
             }
         root.addView(text("خود قفل کودک", 25f, true))
-        root.addView(text("نسخه ۱٫۱٫۳", 13f))
+        root.addView(text("نسخه ۱٫۲٫۰", 13f))
         if (showHelp) {
             root.addView(text("راهنمای استفاده", 22f, true))
             root.addView(text("۱) ابتدا از بخش ثبت عکس کودک یا ثبت عکس مستقیم با دوربین، نمونه چهره کودک را ثبت کنید. عکس باید واضح و ترجیحاً روبه‌رو باشد و در هر عکس فقط یک چهره دیده شود.", 15f))
             root.addView(text("۲) برای قفل واقعی صفحه، فعال‌سازی مجوز قفل صفحه را بزنید و مجوز مدیر دستگاه را در Android تأیید کنید. بدون این مجوز قفل واقعی اجرا نخواهد شد.", 15f))
             root.addView(text("۳) اگر کودک گوشی را باز کرده است، حالت کودک را انتخاب کنید. دوربین جلو چهره را بررسی می‌کند؛ برای عبور از بررسی اولیه باید یک بار پلک بزند. با تطبیق چهره و حضور پیوسته ۱۰ ثانیه‌ای، صفحه قفل می‌شود.", 15f))
             root.addView(text("۴) اگر بزرگسال گوشی را باز کرده است، حالت بزرگسال را انتخاب کنید تا همان نوبت استفاده از قفل خودکار معاف شود.", 15f))
-            root.addView(text("۵) با شروع نوبت جدید، بررسی از ابتدا آغاز می‌شود. با حذف اطلاعات چهره کودک می‌توانید نمونه‌های رمزگذاری‌شده را از گوشی حذف کنید.", 15f))
+            root.addView(text("۵) برای پایش بدون باز بودن صفحه اصلی، دکمه فعال‌سازی پایش پس‌زمینه را بزنید. هنگام فعال بودن پایش، اعلان دائمی سیستم نمایش داده می‌شود و از همان اعلان می‌توانید پایش را متوقف کنید.", 15f))
+            root.addView(text("۶) پس از راه‌اندازی مجدد گوشی، به دلیل محدودیت دسترسی دوربین در پس‌زمینه، برنامه فقط اعلان یادآوری نشان می‌دهد؛ برای شروع دوباره پایش باید برنامه را باز کنید و دکمه پایش را بزنید. در Xiaomi، اجرای خودکار برنامه و محدودیت باتری را نیز در تنظیمات گوشی بررسی کنید.", 15f))
+            root.addView(text("۷) با شروع نوبت جدید، بررسی از ابتدا آغاز می‌شود. با حذف اطلاعات چهره کودک می‌توانید نمونه‌های رمزگذاری‌شده را از گوشی حذف کنید.", 15f))
             root.addView(text("نکات مهم و حریم خصوصی", 18f, true))
-            root.addView(text("برنامه آفلاین کار می‌کند. عکس خام دوربین ذخیره نمی‌شود؛ فقط بردار عددی ویژگی چهره به‌صورت رمزگذاری‌شده نگهداری می‌شود. برنامه‌های عادی Android نمی‌توانند تشخیص دهند چه کسی قفل سیستم را باز کرده است؛ بنابراین انتخاب حالت کودک یا بزرگسال باید دستی انجام شود. بررسی پلک تضمین قطعی در برابر عکس یا ویدئو نیست.", 14f))
+            root.addView(text("برنامه آفلاین کار می‌کند. عکس خام دوربین ذخیره نمی‌شود؛ فقط بردار عددی ویژگی چهره به‌صورت رمزگذاری‌شده نگهداری می‌شود. برنامه‌های عادی Android نمی‌توانند تشخیص دهند چه کسی قفل سیستم را باز کرده است؛ بنابراین انتخاب حالت کودک یا بزرگسال باید دستی انجام شود. بررسی پلک تضمین قطعی در برابر عکس یا ویدئو نیست. دوربین در پایش پس‌زمینه با مجوز کاربر و اعلان آشکار فعال می‌ماند؛ برنامه دوربین مخفی نیست.", 14f))
             root.addView(text("ارتباط با سازنده", 20f, true))
             root.addView(text("ATA Nova Apps", 17f, true))
             root.addView(text("توسعه‌دهنده و ارائه‌دهنده اپلیکیشن‌های کاربردی در زمینه آموزشی ، افزایش توانمندی و تغییر دیدگاه", 13f))
@@ -146,12 +149,12 @@ class MainActivity : AppCompatActivity() {
         val help = Button(this).apply { text = "راهنما"; setOnClickListener { stopCamera(); showHelp = true; buildUi() } }
         val enroll = Button(this).apply { text = "ثبت ۱ تا ۵ عکس کودک"; setOnClickListener { profilePicker.launch("image/*") } }
         val enrollCamera = Button(this).apply { text = "ثبت عکس مستقیم با دوربین"; setOnClickListener { cameraEnrollment.launch(null) } }
-        val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; resetTimer(); resetLivenessChallenge(); setStatus("حالت کودک: ابتدا یک بار پلک بزنید تا بررسی زنده‌بودن انجام شود. سپس تشخیص حضور چهره آغاز می‌شود."); ensureCamera() } }
-        val adult = Button(this).apply { text = "بزرگسال گوشی را باز کرده"; setOnClickListener { childSession = false; stopCamera(); resetTimer(); timerText.text = "معاف"; status.text = "حالت بزرگسال: این نوبت از قفل معاف است." } }
-        val start = Button(this).apply { text = "شروع دوربین جلو"; setOnClickListener { ensureCamera() } }
+        val child = Button(this).apply { text = "کودک گوشی را باز کرده"; setOnClickListener { childSession = true; getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", true).apply(); resetTimer(); resetLivenessChallenge(); setStatus("حالت کودک: برای ادامه پایش، دوربین جلو در سرویس پس‌زمینه فعال می‌شود."); ensureBackgroundMonitor() } }
+        val adult = Button(this).apply { text = "بزرگسال گوشی را باز کرده"; setOnClickListener { childSession = false; getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", false).apply(); stopService(Intent(this@MainActivity, ChildMonitorService::class.java)); stopCamera(); resetTimer(); timerText.text = "معاف"; status.text = "حالت بزرگسال: این نوبت از قفل معاف است؛ پایش دوربین متوقف شد." } }
+        val start = Button(this).apply { text = "فعال‌سازی پایش پس‌زمینه"; setOnClickListener { childSession = true; getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", true).apply(); ensureBackgroundMonitor() } }
         val adminButton = Button(this).apply { text = "فعال‌سازی مجوز قفل صفحه"; setOnClickListener { requestAdmin() } }
         val testLock = Button(this).apply { text = "آزمایش قفل واقعی صفحه"; setOnClickListener { lockForTest() } }
-        val reset = Button(this).apply { text = "شروع نوبت جدید"; setOnClickListener { childSession = true; lockedDemo = false; resetTimer(); resetLivenessChallenge(); status.text = "نوبت جدید: حالت کودک انتخاب شد." } }
+        val reset = Button(this).apply { text = "شروع نوبت جدید"; setOnClickListener { childSession = true; lockedDemo = false; getSharedPreferences("monitor", MODE_PRIVATE).edit().putBoolean("child_mode", true).apply(); resetTimer(); resetLivenessChallenge(); status.text = "نوبت جدید: حالت کودک انتخاب شد. برای ادامه پایش، دکمه فعال‌سازی پایش پس‌زمینه را بزنید." } }
         val deleteProfile = Button(this).apply {
             text = "حذف اطلاعات چهره کودک"
             setOnClickListener {
@@ -283,6 +286,30 @@ class MainActivity : AppCompatActivity() {
     private fun bytesToFloats(bytes: ByteArray): FloatArray {
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         return FloatArray(bytes.size / 4) { buffer.getFloat() }
+    }
+
+    private fun ensureBackgroundMonitor() {
+        if (!profileStore.hasProfile()) {
+            status.text = "ابتدا یک تا پنج عکس مرجع کودک را ثبت کنید؛ سپس پایش را فعال کنید."
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startBackgroundMonitor()
+        } else {
+            monitorRequested = true
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun startBackgroundMonitor() {
+        monitorRequested = false
+        try {
+            val intent = Intent(this, ChildMonitorService::class.java).setAction(ChildMonitorService.ACTION_START)
+            ContextCompat.startForegroundService(this, intent)
+            status.text = "پایش پس‌زمینه فعال شد. اعلان دائمی سیستم نشان می‌دهد دوربین در حال پایش است."
+        } catch (_: Exception) {
+            status.text = "شروع پایش پس‌زمینه ممکن نشد؛ برنامه را باز نگه دارید و مجوز دوربین و اعلان‌ها را بررسی کنید."
+        }
     }
 
     private fun ensureCamera() {
