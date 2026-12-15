@@ -8,6 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.graphics.Rect
+import android.graphics.YuvImage
 import android.os.Bundle
 import android.os.SystemClock
 import android.net.Uri
@@ -24,10 +29,15 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.exifinterface.media.ExifInterface
+import androidx.camera.core.ImageProxy
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import java.util.concurrent.Executors
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class MainActivity : AppCompatActivity() {
     private lateinit var previewView: PreviewView
@@ -35,6 +45,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var timerText: TextView
     private lateinit var dpm: DevicePolicyManager
     private lateinit var admin: ComponentName
+    private lateinit var embeddingEngine: FaceEmbeddingEngine
+    private var childEmbeddings: List<FloatArray> = emptyList()
+    private var frameBusy = false
     private val executor = Executors.newSingleThreadExecutor()
     private var cameraProvider: ProcessCameraProvider? = null
     private var childSession = true
@@ -60,6 +73,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         admin = ComponentName(this, ChildAdminReceiver::class.java)
+        embeddingEngine = FaceEmbeddingEngine(this)
         buildUi()
     }
 
@@ -80,7 +94,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(4, 9, 4, 9)
             }
         root.addView(text("خود قفل کودک", 25f, true))
-        root.addView(text("نسخه آزمایشی ۰٫۶", 13f))
+        root.addView(text("نسخه آزمایشی ۰٫۷", 13f))
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -100,52 +114,78 @@ class MainActivity : AppCompatActivity() {
         val testLock = Button(this).apply { text = "آزمایش قفل واقعی صفحه"; setOnClickListener { lockForTest() } }
         val reset = Button(this).apply { text = "شروع نوبت جدید"; setOnClickListener { childSession = true; lockedDemo = false; resetTimer(); status.text = "نوبت جدید: حالت کودک انتخاب شد." } }
         listOf(enroll, child, adult, start, adminButton, testLock, reset).forEach { root.addView(it, LinearLayout.LayoutParams(-1, -2)) }
-        root.addView(text("۱ تا ۵ عکس مرجع از زاویه‌ها و نورهای متفاوت به‌صورت رمزگذاری‌شده ذخیره می‌شود. تطبیق هویت هنوز فعال نیست؛ قفل خودکار تا زمان افزودن و آزمون مدل شناسایی غیرفعال می‌ماند.", 12f))
+        root.addView(text("۱ تا ۵ نمونه چهره به بردارهای عددی هویت تبدیل و رمزگذاری می‌شوند. قفل پس از تطبیق مداوم چهره با نمونه ثبت‌شده آزمایش می‌شود؛ آستانه باید روی گوشی واقعی ارزیابی شود.", 12f))
         setContentView(root)
     }
 
 
     private fun validateAndSaveChildPhotos(uris: List<Uri>) {
-        val validSamples = mutableListOf<ByteArray>()
-        var remaining = uris.size
-        var rejected = 0
-        status.text = "در حال بررسی عکس‌های انتخاب‌شده..."
-        uris.forEach { uri ->
-            try {
-                val image = InputImage.fromFilePath(this, uri)
-                detector.process(image)
-                    .addOnSuccessListener { faces ->
-                        if (faces.size == 1) {
-                            try {
-                                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                                if (bytes != null) validSamples.add(bytes) else rejected++
-                            } catch (_: Exception) { rejected++ }
-                        } else {
-                            rejected++
-                        }
-                    }
-                    .addOnFailureListener { rejected++ }
-                    .addOnCompleteListener {
-                        remaining--
-                        if (remaining == 0) {
-                            if (validSamples.isEmpty()) {
-                                status.text = "هیچ عکس معتبری ثبت نشد؛ هر تصویر باید دقیقاً یک چهره داشته باشد."
-                            } else {
-                                try {
-                                    profileStore.saveAll(validSamples.take(5))
-                                    status.text = "${validSamples.size} عکس رمزگذاری شد. ${rejected} عکس به دلیل خطا یا تعداد چهره نامعتبر کنار گذاشته شد. شناسایی هویت هنوز فعال نیست."
-                                } catch (_: Exception) {
-                                    status.text = "ذخیره امن عکس‌ها ناموفق بود."
-                                }
-                            }
-                        }
-                    }
-            } catch (_: Exception) {
-                rejected++
-                remaining--
-                if (remaining == 0) status.text = "خواندن عکس‌ها ناموفق بود."
+        status.text = "در حال استخراج ویژگی چهره از عکس‌ها..."
+        processEnrollmentPhoto(uris.take(5), 0, mutableListOf())
+    }
+
+    private fun processEnrollmentPhoto(uris: List<Uri>, index: Int, vectors: MutableList<ByteArray>) {
+        if (index >= uris.size) {
+            if (vectors.isEmpty()) {
+                status.text = "هیچ نمونه معتبری ثبت نشد. عکس واضح و روبه‌رو انتخاب کنید."
+                return
             }
+            try {
+                profileStore.saveAll(vectors)
+                childEmbeddings = vectors.map { bytesToFloats(it) }
+                status.text = "${vectors.size} نمونه هویت کودک به‌صورت رمزگذاری‌شده ثبت شد."
+            } catch (_: Exception) {
+                status.text = "ذخیره امن ویژگی‌های چهره ناموفق بود."
+            }
+            return
         }
+        val uri = uris[index]
+        try {
+            val orientation = contentResolver.openInputStream(uri)?.use {
+                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            } ?: ExifInterface.ORIENTATION_NORMAL
+            val raw = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            if (raw == null) {
+                processEnrollmentPhoto(uris, index + 1, vectors)
+                return
+            }
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
+            }
+            val bitmap = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+            if (bitmap !== raw) raw.recycle()
+            detector.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener(executor) { faces ->
+                    if (faces.size == 1) {
+                        val vector = embeddingEngine.embed(bitmap, faces[0])
+                        if (vector != null) vectors.add(floatsToBytes(vector))
+                    }
+                    bitmap.recycle()
+                    processEnrollmentPhoto(uris, index + 1, vectors)
+                }
+                .addOnFailureListener(executor) {
+                    bitmap.recycle()
+                    processEnrollmentPhoto(uris, index + 1, vectors)
+                }
+        } catch (_: Exception) {
+            processEnrollmentPhoto(uris, index + 1, vectors)
+        }
+    }
+
+    private fun floatsToBytes(values: FloatArray): ByteArray {
+        val buffer = ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        values.forEach { buffer.putFloat(it) }
+        return buffer.array()
+    }
+
+    private fun bytesToFloats(bytes: ByteArray): FloatArray {
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return FloatArray(bytes.size / 4) { buffer.getFloat() }
     }
 
     private fun ensureCamera() {
@@ -154,46 +194,119 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCamera() {
+        childEmbeddings = try { profileStore.loadAll().map { bytesToFloats(it) } } catch (_: Exception) { emptyList() }
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             val provider = future.get()
             cameraProvider = provider
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-            val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
             analysis.setAnalyzer(executor) { proxy ->
-                val media = proxy.image
-                if (media == null) { proxy.close(); return@setAnalyzer }
-                val input = InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees)
-                detector.process(input)
-                    .addOnSuccessListener { faces ->
-                        runOnUiThread {
-                            if (!childSession) {
+                if (frameBusy) { proxy.close(); return@setAnalyzer }
+                frameBusy = true
+                val bitmap = imageProxyToBitmap(proxy)
+                proxy.close()
+                if (bitmap == null) {
+                    frameBusy = false
+                    return@setAnalyzer
+                }
+                detector.process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener(executor) { faces ->
+                        if (!childSession) {
+                            runOnUiThread {
                                 status.text = "حالت بزرگسال فعال است؛ این نوبت معاف است."
                                 timerText.text = "معاف"
-                            } else if (faces.isNotEmpty() && !lockedDemo) {
+                            }
+                            bitmap.recycle()
+                            frameBusy = false
+                            return@addOnSuccessListener
+                        }
+                        if (childEmbeddings.isEmpty()) {
+                            runOnUiThread { status.text = "ابتدا عکس مرجع کودک را ثبت کنید؛ قفل خودکار غیرفعال است." }
+                            bitmap.recycle()
+                            frameBusy = false
+                            return@addOnSuccessListener
+                        }
+                        val matched = if (faces.size == 1) {
+                            val live = embeddingEngine.embed(bitmap, faces[0])
+                            live != null && childEmbeddings.any { embeddingEngine.cosineSimilarity(live, it) >= 0.45f }
+                        } else false
+                        bitmap.recycle()
+                        runOnUiThread {
+                            if (matched && !lockedDemo) {
                                 if (startedAt == 0L) startedAt = SystemClock.elapsedRealtime()
                                 val elapsed = (SystemClock.elapsedRealtime() - startedAt) / 1000
                                 val remaining = (10 - elapsed).coerceAtLeast(0)
                                 timerText.text = "۰۰:%02d".format(remaining)
                                 status.text = if (remaining == 0L) {
                                     lockedDemo = true
-                                    "۱۰ ثانیه کامل شد؛ حضور چهره تشخیص داده شد. قفل خودکار عمداً غیرفعال است تا هویت کودک اشتباه تشخیص داده نشود."
-                                } else "چهره در تصویر دیده شد؛ شمارش پیوسته در حال انجام است."
-                            } else if (faces.isEmpty() && !lockedDemo) {
+                                    if (dpm.isAdminActive(admin)) {
+                                        status.text = "هویت ثبت‌شده تطبیق یافت و ۱۰ ثانیه کامل شد؛ صفحه قفل می‌شود."
+                                        dpm.lockNow()
+                                    } else {
+                                        "هویت تطبیق یافت، اما برای قفل واقعی باید مجوز مدیر دستگاه را فعال کنید."
+                                    }
+                                    "تطبیق چهره کودک و شمارش ۱۰ ثانیه کامل شد."
+                                } else "چهره با نمونه ثبت‌شده تطبیق دارد؛ شمارش ادامه دارد."
+                            } else if (!matched && !lockedDemo) {
                                 resetTimer()
-                                status.text = "چهره‌ای دیده نمی‌شود؛ شمارش از صفر شروع خواهد شد."
+                                status.text = if (faces.size == 1) "چهره با نمونه کودک تطبیق ندارد؛ شمارش صفر شد." else "چهره یکتا و قابل تطبیق دیده نمی‌شود؛ شمارش صفر شد."
                             }
                         }
+                        frameBusy = false
                     }
-                    .addOnFailureListener { runOnUiThread { status.text = "خطا در تحلیل تصویر." } }
-                    .addOnCompleteListener { proxy.close() }
+                    .addOnFailureListener(executor) {
+                        bitmap.recycle()
+                        frameBusy = false
+                        runOnUiThread { status.text = "خطا در تحلیل چهره." }
+                    }
             }
             try {
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis)
-                status.text = if (childSession) "دوربین جلو فعال شد؛ در انتظار چهره." else "حالت بزرگسال؛ این نوبت معاف است."
+                status.text = if (childSession) "دوربین فعال است؛ در انتظار تطبیق چهره کودک." else "حالت بزرگسال؛ این نوبت معاف است."
             } catch (_: Exception) { status.text = "راه‌اندازی دوربین ناموفق بود." }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun imageProxyToBitmap(proxy: ImageProxy): Bitmap? {
+        return try {
+            val image = proxy.image ?: return null
+            val width = image.width
+            val height = image.height
+            val planes = image.planes
+            val yPlane = planes[0]
+            val uPlane = planes[1]
+            val vPlane = planes[2]
+            val nv21 = ByteArray(width * height * 3 / 2)
+            var offset = 0
+            val yBuffer = yPlane.buffer
+            for (row in 0 until height) {
+                val rowStart = row * yPlane.rowStride
+                for (col in 0 until width) nv21[offset++] = yBuffer.get(rowStart + col * yPlane.pixelStride)
+            }
+            val chromaHeight = height / 2
+            val chromaWidth = width / 2
+            val uBuffer = uPlane.buffer
+            val vBuffer = vPlane.buffer
+            for (row in 0 until chromaHeight) {
+                for (col in 0 until chromaWidth) {
+                    nv21[offset++] = vBuffer.get(row * vPlane.rowStride + col * vPlane.pixelStride)
+                    nv21[offset++] = uBuffer.get(row * uPlane.rowStride + col * uPlane.pixelStride)
+                }
+            }
+            val out = ByteArrayOutputStream()
+            YuvImage(nv21, android.graphics.ImageFormat.NV21, width, height, null)
+                .compressToJpeg(Rect(0, 0, width, height), 85, out)
+            val raw = BitmapFactory.decodeByteArray(out.toByteArray(), 0, out.size()) ?: return null
+            val rotation = proxy.imageInfo.rotationDegrees
+            if (rotation == 0) raw else {
+                val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+                Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true).also { raw.recycle() }
+            }
+        } catch (_: Exception) { null }
     }
 
     private fun resetTimer() {
@@ -225,6 +338,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         cameraProvider?.unbindAll()
         detector.close()
+        embeddingEngine.close()
         executor.shutdown()
         super.onDestroy()
     }
