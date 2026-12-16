@@ -13,8 +13,8 @@ android {
             // This build is optimized for the user's Xiaomi Android 11 (ARM64) phone.
             abiFilters += listOf("arm64-v8a")
         }
-        versionCode = 16
-        versionName = "1.2.1"
+        versionCode = 17
+        versionName = "1.2.2"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
