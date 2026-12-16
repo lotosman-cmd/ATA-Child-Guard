@@ -25,6 +25,12 @@ jobs:
           curl -fL --retry 3 'https://raw.githubusercontent.com/hugocornellier/face_detection_tflite/04937ff12ad36aff1f26cc921ecbe8be86f66de2/assets/models/intel0095_float32.tflite' -o app/src/main/assets/intel0095_float32.tflite
           test $(stat -c%s app/src/main/assets/intel0095_float32.tflite) -gt 4000000
           curl -fL 'https://raw.githubusercontent.com/openvinotoolkit/open_model_zoo/master/LICENSE' -o app/src/main/assets/INTEL_FACE_MODEL_LICENSE.txt
+      - name: Prepare stable debug signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK
